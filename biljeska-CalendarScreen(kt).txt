@@ -1,0 +1,407 @@
+package com.example.medibuddy
+
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import java.text.SimpleDateFormat
+import java.util.*
+
+// ─────────────────────────────────────────────
+//  Data model za dan u tjednom prikazu
+// ─────────────────────────────────────────────
+data class CalendarDay(
+    val dayLabel: String,   // "PON", "UTO" …
+    val dayNumber: Int,     // 10, 11, 12 …
+    val fullDate: String,   // "10-06-2025"
+    val isToday: Boolean
+)
+
+// ─────────────────────────────────────────────
+//  Helper: generiraj 7 dana počevši od ponedjeljka
+//  tekućeg tjedna
+// ─────────────────────────────────────────────
+fun buildWeekDays(): List<CalendarDay> {
+    val sdf = SimpleDateFormat("dd-MM-yyyy", Locale.getDefault())
+    val today = Calendar.getInstance()
+    val todayStr = sdf.format(today.time)
+
+    // Kreni od ponedjeljka
+    val weekStart = today.clone() as Calendar
+    val dow = weekStart.get(Calendar.DAY_OF_WEEK)
+    val offset = if (dow == Calendar.SUNDAY) -6 else -(dow - Calendar.MONDAY)
+    weekStart.add(Calendar.DAY_OF_MONTH, offset)
+
+    val dayNames = listOf("PON", "UTO", "SRI", "ČET", "PET", "SUB", "NED")
+
+    return (0..6).map { i ->
+        val cal = weekStart.clone() as Calendar
+        cal.add(Calendar.DAY_OF_MONTH, i)
+        CalendarDay(
+            dayLabel = dayNames[i],
+            dayNumber = cal.get(Calendar.DAY_OF_MONTH),
+            fullDate = sdf.format(cal.time),
+            isToday = sdf.format(cal.time) == todayStr
+        )
+    }
+}
+
+// ─────────────────────────────────────────────
+//  GLAVNI EKRAN
+// ─────────────────────────────────────────────
+@Composable
+fun CalendarScreen(
+    onNavigateHome: () -> Unit
+) {
+    val auth = FirebaseAuth.getInstance()
+    val firestore = FirebaseFirestore.getInstance()
+    val userId = auth.currentUser?.uid
+
+    // Svi lijekovi iz Firestorea
+    var medications by remember { mutableStateOf(listOf<Medication>()) }
+
+    // Odabrani dan (defaultno danas)
+    val weekDays = remember { buildWeekDays() }
+    val todayStr = remember {
+        SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(Date())
+    }
+    var selectedDate by remember {
+        mutableStateOf(weekDays.firstOrNull { it.isToday }?.fullDate ?: todayStr)
+    }
+
+    // Firestore live listener
+    LaunchedEffect(userId) {
+        if (userId != null) {
+            firestore.collection("users")
+                .document(userId)
+                .collection("medications")
+                .addSnapshotListener { snapshot, _ ->
+                    if (snapshot != null) {
+                        medications = snapshot.documents.mapNotNull { doc ->
+                            Medication(
+                                name = doc.getString("name") ?: "",
+                                dosage = doc.getString("dosage") ?: "",
+                                time = doc.getString("time") ?: "",
+                                date = doc.getString("date") ?: ""
+                            )
+                        }
+                    }
+                }
+        }
+    }
+
+    // Filtrirani lijekovi za odabrani dan
+    val filteredMeds = medications.filter { it.date == selectedDate }
+
+    // Formatirani naslov odabranog dana
+    val selectedDayLabel = weekDays.firstOrNull { it.fullDate == selectedDate }
+        ?.let { "${it.dayLabel}, ${it.dayNumber}." }
+        ?: selectedDate
+
+    // ─── UI ───
+    Scaffold(
+        bottomBar = {
+            NavigationBar(containerColor = Color.White) {
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onNavigateHome,
+                    icon = { Icon(Icons.Default.Home, null) },
+                    label = { Text("Početna") }
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = {},
+                    icon = { Icon(Icons.Default.Search, null) },
+                    label = { Text("Pretraga") }
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = {},
+                    icon = { Icon(Icons.Default.Person, null) },
+                    label = { Text("Profil") }
+                )
+                NavigationBarItem(
+                    selected = true,
+                    onClick = {},
+                    icon = { Icon(Icons.Default.CalendarMonth, null) },
+                    label = { Text("Kalendar") }
+                )
+            }
+        }
+    ) { paddingValues ->
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .background(Color(0xFFF4F8FB))
+        ) {
+
+            // ── Zaglavlje ──
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF00BCD4))
+                        .padding(top = 24.dp, start = 20.dp, end = 20.dp, bottom = 20.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = "Kalendar terapija",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Pratite raspored uzimanja lijekova",
+                            fontSize = 13.sp,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+
+            // ── Tjedni prikaz dana ──
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(2.dp)
+                ) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(weekDays) { day ->
+                            DayChip(
+                                day = day,
+                                isSelected = day.fullDate == selectedDate,
+                                onClick = { selectedDate = day.fullDate }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ── Naslov liste ──
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = selectedDayLabel,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = Color(0xFF222222)
+                    )
+                    Text(
+                        text = "${filteredMeds.size} lijek/a",
+                        fontSize = 13.sp,
+                        color = Color(0xFF00BCD4),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            // ── Lista lijekova ──
+            if (filteredMeds.isEmpty()) {
+                item {
+                    EmptyDayCard()
+                }
+            } else {
+                items(filteredMeds) { med ->
+                    MedicationCalendarCard(medication = med)
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(16.dp)) }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────
+//  Chip za dan u tjednom prikazu
+// ─────────────────────────────────────────────
+@Composable
+fun DayChip(
+    day: CalendarDay,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val bgColor = when {
+        isSelected -> Color(0xFF00BCD4)
+        day.isToday -> Color(0xFFE0F7FA)
+        else -> Color(0xFFF4F8FB)
+    }
+    val textColor = if (isSelected) Color.White else Color(0xFF555555)
+    val numberColor = if (isSelected) Color.White else Color(0xFF222222)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(bgColor)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = day.dayLabel,
+            fontSize = 11.sp,
+            color = textColor,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = day.dayNumber.toString(),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = numberColor
+        )
+        // Točkica ako je danas
+        if (day.isToday && !isSelected) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF00BCD4))
+            )
+        }
+    }
+}
+
+// ─────────────────────────────────────────────
+//  Kartica lijeka u kalendaru
+// ─────────────────────────────────────────────
+@Composable
+fun MedicationCalendarCard(medication: Medication) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 5.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(1.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Sat
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFE0F7FA)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = medication.time.ifEmpty { "--:--" },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF00BCD4),
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            // Info
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = medication.name,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = Color(0xFF222222)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = medication.dosage,
+                    fontSize = 13.sp,
+                    color = Color(0xFF888888)
+                )
+            }
+
+            // Ikona potvrde
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = Color(0xFFB2EBF2),
+                modifier = Modifier.size(28.dp)
+            )
+        }
+    }
+}
+
+// ─────────────────────────────────────────────
+//  Prazan dan
+// ─────────────────────────────────────────────
+@Composable
+fun EmptyDayCard() {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("📋", fontSize = 36.sp)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Nema terapija za ovaj dan",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                color = Color(0xFF555555),
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Dodajte lijek na početnoj stranici",
+                fontSize = 13.sp,
+                color = Color(0xFFAAAAAA),
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}

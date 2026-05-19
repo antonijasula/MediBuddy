@@ -1,0 +1,196 @@
+package com.example.medibuddy
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import java.util.*
+
+@Composable
+fun AddMedicationScreen(
+    onBack: () -> Unit
+) {
+    val firestore = FirebaseFirestore.getInstance()
+    val auth = FirebaseAuth.getInstance()
+    val context = LocalContext.current
+
+    var medicationName by remember { mutableStateOf("") }
+    var dosage by remember { mutableStateOf("") }
+    var time by remember { mutableStateOf("") }
+    var selectedHour by remember { mutableStateOf(-1) }
+    var selectedMinute by remember { mutableStateOf(-1) }
+    var date by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+
+    val calendar = Calendar.getInstance()
+
+    fun openDatePicker() {
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                date = "%02d-%02d-%04d".format(dayOfMonth, month + 1, year)
+            },
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH),
+            calendar.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
+    fun openTimePicker() {
+        TimePickerDialog(
+            context,
+            { _, hour, minute ->
+                selectedHour = hour
+                selectedMinute = minute
+                time = "%02d:%02d".format(hour, minute)
+            },
+            calendar.get(Calendar.HOUR_OF_DAY),
+            calendar.get(Calendar.MINUTE),
+            true
+        ).show()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp)
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+
+        Text(text = "Dodaj lijek", fontSize = 30.sp)
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        OutlinedTextField(
+            value = medicationName,
+            onValueChange = { medicationName = it },
+            label = { Text("Naziv lijeka") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        OutlinedTextField(
+            value = dosage,
+            onValueChange = { dosage = it },
+            label = { Text("Doza") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        OutlinedButton(
+            onClick = { openTimePicker() },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (time.isEmpty()) "Odaberi vrijeme" else "Vrijeme: $time")
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        OutlinedButton(
+            onClick = { openDatePicker() },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (date.isEmpty()) "Odaberi datum" else "Datum: $date")
+        }
+
+        Spacer(modifier = Modifier.height(32.dp))
+
+        Button(
+            onClick = {
+                val userId = auth.currentUser?.uid
+
+                if (medicationName.isBlank()) { message = "Unesite naziv lijeka"; return@Button }
+                if (time.isEmpty()) { message = "Odaberite vrijeme"; return@Button }
+                if (date.isEmpty()) { message = "Odaberite datum"; return@Button }
+
+                if (userId != null) {
+                    val medication = hashMapOf(
+                        "name" to medicationName,
+                        "dosage" to dosage,
+                        "time" to time,
+                        "date" to date
+                    )
+
+                    firestore
+                        .collection("users")
+                        .document(userId)
+                        .collection("medications")
+                        .add(medication)
+                        .addOnSuccessListener { docRef ->
+
+                            val notificationId = docRef.id.hashCode()
+
+                            // Kreiraj kanal notifikacija (LV5 - Programski kod 9)
+                            createNotificationChannel(context)
+
+                            // Zakaži alarm za odabrano vrijeme (LV5 - AlarmManager)
+                            if (selectedHour >= 0 && selectedMinute >= 0) {
+                                scheduleMedicationAlarm(
+                                    context = context,
+                                    medicationName = medicationName,
+                                    dosage = dosage,
+                                    hour = selectedHour,
+                                    minute = selectedMinute,
+                                    notificationId = notificationId
+                                )
+                            }
+
+                            message = "Lijek spremljen ✅ – podsjetnik zakazan za $time"
+                            medicationName = ""
+                            dosage = ""
+                            time = ""
+                            date = ""
+                            selectedHour = -1
+                            selectedMinute = -1
+                        }
+                        .addOnFailureListener { e ->
+                            message = "Greška: ${e.message}"
+                        }
+                } else {
+                    message = "Korisnik nije prijavljen"
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00BCD4))
+        ) {
+            Text("Spremi lijek")
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (message.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (message.contains("✅")) Color(0xFFE0F7FA) else Color(0xFFFFEBEE)
+                )
+            ) {
+                Text(
+                    text = message,
+                    modifier = Modifier.padding(12.dp),
+                    color = if (message.contains("✅")) Color(0xFF00838F) else Color(0xFFB71C1C)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+            Text("Nazad")
+        }
+    }
+}

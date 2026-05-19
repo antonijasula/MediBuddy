@@ -1,0 +1,101 @@
+package com.example.medibuddy
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.*
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.example.medibuddy.ui.theme.MediBuddyTheme
+import com.google.firebase.auth.FirebaseAuth
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // Zatraži dozvole prije setContent (prema uputama iz labosa)
+        requestPermission()
+
+        enableEdgeToEdge()
+
+        setContent {
+            MediBuddyTheme {
+
+                val auth = FirebaseAuth.getInstance()
+
+                var isLoggedIn by remember {
+                    mutableStateOf(auth.currentUser != null)
+                }
+                var showAddMedication by remember { mutableStateOf(false) }
+                var showCalendar by remember { mutableStateOf(false) }
+
+                if (isLoggedIn) {
+                    when {
+                        showAddMedication -> {
+                            AddMedicationScreen(
+                                onBack = { showAddMedication = false }
+                            )
+                        }
+                        showCalendar -> {
+                            CalendarScreen(
+                                onNavigateHome = { showCalendar = false }
+                            )
+                        }
+                        else -> {
+                            HomeScreen(
+                                onLogout = {
+                                    auth.signOut()
+                                    isLoggedIn = false
+                                },
+                                onAddMedicationClick = { showAddMedication = true },
+                                onCalendarClick = { showCalendar = true }
+                            )
+                        }
+                    }
+                } else {
+                    LoginScreen(
+                        onLoginSuccess = { isLoggedIn = true }
+                    )
+                }
+            }
+        }
+    }
+
+    // ── Traženje dozvola prema uputama iz LV5 ──
+    private fun requestPermission() {
+        val permissionsToRequest = mutableListOf<String>()
+
+        // Dozvola za praćenje aktivnosti (senzori)
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACTIVITY_RECOGNITION
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionsToRequest.add(Manifest.permission.ACTIVITY_RECOGNITION)
+        }
+
+        // Dozvola za notifikacije (Android 13+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+
+        if (permissionsToRequest.isNotEmpty()) {
+            ActivityCompat.requestPermissions(
+                this,
+                permissionsToRequest.toTypedArray(),
+                1
+            )
+        }
+    }
+}

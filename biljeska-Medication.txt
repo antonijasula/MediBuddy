@@ -1,0 +1,8 @@
+package com.example.medibuddy
+
+data class Medication(
+    val name: String = "",
+    val dosage: String = "",
+    val time: String = "",
+    val date: String = ""
+)

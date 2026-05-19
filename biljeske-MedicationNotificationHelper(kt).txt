@@ -1,0 +1,154 @@
+package com.example.medibuddy
+
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.util.Log
+import androidx.core.app.NotificationCompat
+
+// ─────────────────────────────────────────────────────────────
+//  Konstante za kanal notifikacija
+// ─────────────────────────────────────────────────────────────
+const val CHANNEL_ID = "medication_channel"
+const val CHANNEL_NAME = "Podsjetnici za lijekove"
+
+// ─────────────────────────────────────────────────────────────
+//  Kreiranje kanala notifikacija (prema LV5, Programski kod 9)
+//  Poziva se jednom pri pokretanju aplikacije
+// ─────────────────────────────────────────────────────────────
+fun createNotificationChannel(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Obavijesti za uzimanje lijekova"
+            enableVibration(true)
+        }
+
+        val notificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.createNotificationChannel(channel)
+
+        Log.d("MediBuddy", "Kanal notifikacija kreiran: $CHANNEL_ID")
+    }
+}
+
+// ─────────────────────────────────────────────────────────────
+//  Slanje trenutne notifikacije (prema LV5, Programski kod 7 i 8)
+// ─────────────────────────────────────────────────────────────
+fun sendMedicationNotification(
+    context: Context,
+    medicationName: String,
+    dosage: String,
+    notificationId: Int
+) {
+    val notificationManager =
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        .setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setContentTitle("⏰ Vrijeme za lijek!")
+        .setContentText("$medicationName – $dosage")
+        .setStyle(
+            NotificationCompat.BigTextStyle()
+                .bigText("Vrijeme je za uzimanje lijeka:\n$medicationName\nDoza: $dosage")
+        )
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .build()
+
+    notificationManager.notify(notificationId, notification)
+
+    Log.d("MediBuddy", "Notifikacija poslana za: $medicationName")
+}
+
+// ─────────────────────────────────────────────────────────────
+//  BroadcastReceiver – prima alarm i šalje notifikaciju
+// ─────────────────────────────────────────────────────────────
+class MedicationAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val name = intent.getStringExtra("medication_name") ?: "Lijek"
+        val dosage = intent.getStringExtra("dosage") ?: ""
+        val notificationId = intent.getIntExtra("notification_id", 0)
+
+        Log.d("MediBuddy", "Alarm primljen za: $name")
+
+        sendMedicationNotification(context, name, dosage, notificationId)
+    }
+}
+
+// ─────────────────────────────────────────────────────────────
+//  Zakazivanje alarma za određeno vrijeme (sat:minuta)
+// ─────────────────────────────────────────────────────────────
+fun scheduleMedicationAlarm(
+    context: Context,
+    medicationName: String,
+    dosage: String,
+    hour: Int,
+    minute: Int,
+    notificationId: Int
+) {
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    val intent = Intent(context, MedicationAlarmReceiver::class.java).apply {
+        putExtra("medication_name", medicationName)
+        putExtra("dosage", dosage)
+        putExtra("notification_id", notificationId)
+    }
+
+    val pendingIntent = PendingIntent.getBroadcast(
+        context,
+        notificationId,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    // Postavi alarm na danas u zadano vrijeme
+    val calendar = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, hour)
+        set(java.util.Calendar.MINUTE, minute)
+        set(java.util.Calendar.SECOND, 0)
+        // Ako je vrijeme već prošlo danas, zakaži za sutra
+        if (timeInMillis <= System.currentTimeMillis()) {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms()) {
+        alarmManager.setExactAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            calendar.timeInMillis,
+            pendingIntent
+        )
+    } else {
+        alarmManager.set(
+            AlarmManager.RTC_WAKEUP,
+            calendar.timeInMillis,
+            pendingIntent
+        )
+    }
+    Log.d("MediBuddy", "Alarm zakazan za $medicationName u $hour:$minute")
+}
+
+// ─────────────────────────────────────────────────────────────
+//  Otkazivanje alarma
+// ─────────────────────────────────────────────────────────────
+fun cancelMedicationAlarm(context: Context, notificationId: Int) {
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val intent = Intent(context, MedicationAlarmReceiver::class.java)
+    val pendingIntent = PendingIntent.getBroadcast(
+        context,
+        notificationId,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    alarmManager.cancel(pendingIntent)
+    Log.d("MediBuddy", "Alarm otkazan: ID $notificationId")
+}
