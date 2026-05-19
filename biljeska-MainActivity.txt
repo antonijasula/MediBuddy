@@ -18,7 +18,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Zatraži dozvole prije setContent (prema uputama iz labosa)
         requestPermission()
 
         enableEdgeToEdge()
@@ -31,21 +30,32 @@ class MainActivity : ComponentActivity() {
                 var isLoggedIn by remember {
                     mutableStateOf(auth.currentUser != null)
                 }
+
                 var showAddMedication by remember { mutableStateOf(false) }
                 var showCalendar by remember { mutableStateOf(false) }
+                var showProfile by remember { mutableStateOf(false) }
 
                 if (isLoggedIn) {
                     when {
+
                         showAddMedication -> {
                             AddMedicationScreen(
                                 onBack = { showAddMedication = false }
                             )
                         }
+
                         showCalendar -> {
                             CalendarScreen(
                                 onNavigateHome = { showCalendar = false }
                             )
                         }
+
+                        showProfile -> {
+                            ProfileScreen(
+                                onBack = { showProfile = false }
+                            )
+                        }
+
                         else -> {
                             HomeScreen(
                                 onLogout = {
@@ -53,7 +63,8 @@ class MainActivity : ComponentActivity() {
                                     isLoggedIn = false
                                 },
                                 onAddMedicationClick = { showAddMedication = true },
-                                onCalendarClick = { showCalendar = true }
+                                onCalendarClick = { showCalendar = true },
+                                onProfileClick = { showProfile = true }
                             )
                         }
                     }
@@ -66,20 +77,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // ── Traženje dozvola prema uputama iz LV5 ──
+    // Dozvola za notifikacije
     private fun requestPermission() {
         val permissionsToRequest = mutableListOf<String>()
 
-        // Dozvola za praćenje aktivnosti (senzori)
-        if (ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.ACTIVITY_RECOGNITION
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            permissionsToRequest.add(Manifest.permission.ACTIVITY_RECOGNITION)
-        }
-
-        // Dozvola za notifikacije (Android 13+)
+        // Android 13+ notifications
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(
                     this,
